@@ -10,18 +10,17 @@ graph TD
     A[API/Blob Event] --> B{Trigger Type}
     B -->|API Request| C{Endpoint Type}
     B -->|Blob Storage Event| D[Azure Function: Blob Handler]
-    D -->|Build/Update/Delete| C
+    D -->|create/Update/Delete| C
     
     %% API Paths
-    C -->|Build| E[Validate Client]
+    C -->|create knowledgebase(vectors)|
     C -->|Delete| E
     C -->|Query| E
     
     %% Validation
-    E -->|Valid| F{Request Type}
-    F -->|Build| G[Save Base64 File]
+    F -->|Build|
     G --> H[Extract Content]
-    H --> I[Upload Images]
+    H --> I[Upload Images to blob storage container, replase image position in content with its url]
     I --> J[Generate Vectors]
     J --> K[Upload Shards]
     K --> L[Merge Index]
@@ -110,7 +109,7 @@ SharePoint / OneDrive / Blob Storage / Local Folder
 → triggers Azure Function -> vector generate -> stored index files in the blob storage
 
  ┌─────────────────────────────────────────────────────────
- │                     Azure Blob Storage (Event Grid)     
+ │       Azure Blob Storage (Event Grid)     
  │  ┌──────────┐  ┌──────────┐  ┌──────────┐               
  │  │ Created  │  │ Updated  │  │ Deleted  │               
  │  └──────────┘  └──────────┘  └──────────┘               
@@ -118,7 +117,7 @@ SharePoint / OneDrive / Blob Storage / Local Folder
                            │
                            ▼
  ┌─────────────────────────────────────────────────────────
- │                  Azure Function (blob_trigger_function.p
+ │          Azure Function (blob_trigger_function)
  │  • Extract blob_id = "{container}/{blob_name}"          
  │  • Parse Event Grid event data                          
  │  • Route to KnowledgeBase handler                       
