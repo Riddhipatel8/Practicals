@@ -206,23 +206,124 @@ curl http://localhost:5000/api/health
 
 ## Architecture
 
+### System Architecture
+
+```
+┌────────────────────────────────────────────────────────────────────┐
+│                            USER INTERFACE                         │
+│                       (Web Dashboard / API)                       │
+└──────────────────────┬─────────────────────────────────────────────┘
+                       │
+                       ▼
+┌────────────────────────────────────────────────────────────────────┐
+│                      FASTAPI APP (app.py)                         │
+│  ┌─────────────────────────────────────────────────────────────┐  │
+│  │               Routes (routes/api.py)                       │  │
+│  │ /api/query  /api/weather  /api/crypto  /api/news           │  │
+│  └───────────────┬─────────────────────────────────────────────┘  │
+└────────────────────────────────────────────────────────────────────┘
+                       │
+                       ▼
+┌────────────────────────────────────────────────────────────────────┐
+│               LANGGRAPH AGENT (agent/react_agent.py)              │
+│  ┌───────────────┐   ┌───────────────┐   ┌───────────────┐        │
+│  │   ROUTER      │→──│ TOOL CALLER   │→──│   ANALYZER    │        │
+│  │ (Decide tool) │   │ (Run tool)    │   │ (Analyze/LLM) │        │
+│  └─────┬─────────┘   └─────┬─────────┘   └─────┬─────────┘        │
+│        │  ┌────────────────┘                   │                  │
+│        │  │                                    ▼                  │
+│        │  │                          ┌─────────────────┐         │
+│        │  └──────────────────────────▶│   RESPONDER     │         │
+│        │                             │ (Final response) │         │
+└────────────────────────────────────────────────────────────────────┘
+                 │         │         │
+           ┌─────┴────┐ ┌──┴───┐ ┌──┴───┐
+           ▼         ▼         ▼
+     ┌─────────┐ ┌────────┐ ┌────────┐
+     │WEATHER  │ │ CRYPTO │ │  NEWS  │
+     │ SCRAPER │ │SCRAPER │ │SCRAPER │
+     └────┬────┘ └───┬────┘ └───┬────┘
+          │          │          │
+          ▼          ▼          ▼
+     ┌─────────────────────────────┐
+     │ PARSER/CLEANER (Format data)│
+     └────────────┬────────────────┘
+                 ▼
+           ┌─────────────┐
+           │   CACHE     │
+           │ (5-min TTL) │
+           └─────────────┘
+```
+
 ### Request Flow
 
 ```
 User Query
-    ↓
-FastAPI Router
-    ↓
-ReAct Agent (create_react_agent)
-    ↓
-[Automatic tool selection & reasoning]
-    ↓
-Tools:
-  - get_latest_data() → Fetch from cache or scrape
-  - analyze_data() → Analyze and answer
-    ↓
-Response with source info
+   │
+   ▼
+┌──────────────────────────┐
+│ 1. ROUTER NODE           │
+│ - Analyze user request   │
+│ - Determine tool needed  │
+└─────────┬────────────────┘
+          │
+          ▼
+ (If tool needed)
+┌──────────────────────────┐
+│ 2. TOOL CALLER NODE      │
+│ - Check cache first      │
+│ - If cache miss, scrape  │
+│ - Handle retries/errors  │
+└─────────┬────────────────┘
+          │
+          ▼
+┌──────────────────────────┐
+│ 3. PARSER/CLEANER NODE   │
+│ - Clean and structure    │
+└─────────┬────────────────┘
+          │
+          ▼
+┌──────────────────────────┐
+│ 4. ANALYZER NODE         │
+│ - Analyze/answer via LLM │
+└─────────┬────────────────┘
+          │
+          ▼
+┌──────────────────────────┐
+│ 5. RESPONDER NODE        │
+│ - Format final response  │
+└──────────────────────────┘
+          │
+          ▼
+   Return response
 ```
+
+### Data Scraping and Caching Flow
+
+```
+User Request
+   │
+   ▼
+Check Cache
+   │
+   ├─ Cache Hit ───────┐
+   │                  ▼
+   └─ Cache Miss ─────►Scraper.fetch()
+                      │
+               +─ Retry (3x, 2s delay)
+               +─ Handle errors
+                      │
+                  ▼
+              Parser.clean_data()
+                      │
+                  ▼
+              Cache.set()  (5 min)
+                      │
+                  ▼
+               Return data
+```
+
+**See** `FLOW_DIAGRAM.md` for detailed, visual diagrams and latest flow updates.
 
 ### Tool Orchestration
 

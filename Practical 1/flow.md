@@ -5,205 +5,149 @@
 This document outlines the high-level flow of requests, automation triggers, and the end-to-end vector processing pipeline implemented by the service.
 
 ```mermaid
-graph TD
-    %% Request Entry Points
+flowchart TD
     A[API/Blob Event] --> B{Trigger Type}
     B -->|API Request| C{Endpoint Type}
     B -->|Blob Storage Event| D[Azure Function: Blob Handler]
     D -->|create/Update/Delete| C
-    
-    %% API Paths
-    C -->|create knowledgebase(vectors)|
-    C -->|Delete| E
-    C -->|Query| E
-    
-    %% Validation
-    F -->|Build|
-    G --> H[Extract Content]
-    H --> I[Upload Images to blob storage container, replase image position in content with its url]
-    I --> J[Generate Vectors]
-    J --> K[Upload Shards]
-    K --> L[Merge Index]
-    L --> M[Log Metrics]
-
-    F -->|Update| N[Delete Old Blobs]
-    N --> G
-
-    F -->|Delete| O[Soft Delete DB Record]
-    O --> P[Delete Blobs]
-    P --> Q[Re-merge Index]
-    Q --> M
-
-    %% Query Path
-    F -->|Query| R[Generate Query Embedding]
-    R --> S[Load Merged Index]
-    S --> T[FAISS Search]
-    T --> U[Build Context]
-    U --> V[Call Azure LLM]
-    V --> M
-
-    %% Workflow and Summarization Path
-    F -->|Workflow/Summarize| W[Retrieve Top-K]
-    W --> X[Summarize Chunks]
-    X --> Y[Extract Key Points]
-    Y --> V
-
-    %% Error Handling
-    E -->|Invalid| Z[Return 403]
-    M -->|Success| AA[Return 200]
-    M -->|Error| AB[Return 500]
-
-    %% Caching
-    S -.->|Cache Hit| T
-    S -.->|Cache Miss| AC[Download from Blob]
-    AC --> T
+    C -->|create knowledgebase(vectors)| KB[Knowledgebase Vector Pipeline]
+    C -->|Delete| E[Handle Delete]
+    C -->|Query| QHandler[Handle Query]
+    KB --> F[Build/Update/Query Handler]
+    F --> G[Upload Images, Extract Content]
+    G --> H[Generate Vectors]
+    H --> I[Upload Shards]
+    I --> J[Merge Index]
+    J --> K[Log Metrics]
+    E -->|Invalid| X[Return 403]
+    K -->|Success| Y[Return 200]
+    K -->|Error| Z[Return 500]
+    F -->|Query| QA[Query Flow]
+    QA --> QB[Generate Query Embedding]
+    QB --> QC[Load Merged Index]
+    QC --> QD[FAISS Search]
+    QD --> QE[Build Context]
+    QE --> QF[Call Azure LLM]
+    QF --> K
 ```
 
-## Detailed Flow
+## Step-by-Step Processing
 
-### Automation and Triggers
+- **Automation/Triggers**
+  - Triggered via API (HTTP) or Azure Blob Storage events.
+  - Blob events: create, update, delete trigger Azure Functions and kick off processing.
 
-- Incoming requests may be triggered via API (HTTP) or Azure Blob Storage events (via Event Grid/Azure Functions).
-- Blob events (create, update, delete) trigger Azure Functions which invoke vector processing and cleanup automatically via KnowledgeBase helpers.
+- **Request Routing**
+  - Routing by endpoint type: creation, update, delete, or query.
+  - Category-aware filtering and client validation.
 
-### Request Flow
+- **Processing Actions**
+  - File saved, images uploaded and content extracted, text/vectors generated.
+  - Shard management, index merging, logging metrics.
+  - Consistent validation and error response steps.
 
-- Requests are routed to appropriate handlers based on endpoint or blob event.
-- Category-aware filtering is supported throughout the processing and query routines.
-- Client validation always occurs before resource access.
+- **Querying and Summarization**
+  - Query path: generate embedding, FAISS search for relevant vectors, build LLM prompt context, call LLM, return result.
 
-### Main Processing (Build/Update/Delete/Query)
+- **Workflow Orchestration**
+  - Multi-step pipelines: retrieve, summarize, extract key points, answer. Uses state machine patterns.
 
-- Files are saved, extracted, and processed into vectors/shards.
-- Shard management, merging, and index updates occur as needed.
-- Queries (including via workflow endpoints) retrieve chunked data, optionally run through summarization and key-point extraction, and return LLM-powered responses.
+- **Observability and Error Handling**
+  - Structured JSON logging, traced with LangSmith (optional), and centralized error handling.
 
-### Workflow Orchestration
+- **Caching**
+  - Index/embedding cache, Azure resource pooling.
 
-- Multi-step pipelines (retrieve, summarize, extract key points, answer) are available via `/workflow` endpoints.
-- Modular cache and resource pooling is used for LLM and embedding clients.
+---
 
-### Observability and Error Handling
+## Vector Creation Flow
 
-- Structured logging (JSON) is performed at each major step for operational analytics.
-- LangSmith tracing can be enabled for workflow and LLM monitoring.
+```mermaid
+flowchart TD
+    src[Document Source\\n(SharePoint, OneDrive, Blob, Local)] -- New File Trigger --> adf[Azure Data Factory Pipeline]
+    adf --> blob["raw-docs" Blob Container]
+    blob -- Event Grid --> af[Azure Function: blob_trigger_function]
+    af -- Created --> create[__create()]
+    af -- Updated --> update[__update()]
+    af -- Deleted --> delete[__delete()]
+    create --> c1[1. Download blob]
+    c1 --> c2[2. Extract text]
+    c2 --> c3[3. Generate vectors]
+    c3 --> c4[4. Upload shards]
+    c4 --> c5[5. Merge index]
+    update --> u1[1. Download (new)]
+    u1 --> u2[2. Delete old blobs]
+    u2 --> u3[3. Regenerate vectors]
+    u3 --> u4[4. Reindex]
+    delete --> d1[1. Soft delete record]
+    d1 --> d2[2. Delete blobs]
+    d2 --> d3[3. Re-merge index]
 
-### Caching Layer
+    subgraph Vector Ops
+      V1[FAISS indexing]
+      V2[Shard management]
+      V3[Index merging]
+      V4[Structured logging]
+      V5[LangSmith tracing]
+      V6[Metrics collection]
+    end
+    c5 & u4 & d3 --> V1
+    V1 --> V2 --> V3 --> V4 --> V5 --> V6
+    V6 --> queryf[Query Flow]
+    queryf --> q1[Generate embedding]
+    q1 --> q2[FAISS search]
+    q2 --> q3[Build context]
+    q3 --> q4[Call Azure OpenAI LLM]
+    q4 --> q5[Return answer]
+```
 
-- Index and embedding client caching, plus category-based data paths.
-- Azure client pooling for embeddings and chat models.
+---
 
-### Error Handling
+## Query Flow
 
-- Consistent error response format.
-- Standardized HTTP status codes.
-- Centralized exception logging and reporting via logger and structured logs.
+```mermaid
+flowchart TD
+    UQ[User Query] --> R1[RETRIEVE (KnowledgeBase): Embedding, FAISS search, Filter]
+    R1 --> S1[SUMMARIZE: Combine Chunks, LLM Summary]
+    S1 --> E1[EXTRACT KEY POINTS: Parse, List, Insights]
+    E1 --> RES[RESULT: Summary, Key Points, Usage]
+```
+- **1. RETRIEVE:**
+  - Generate embedding
+  - FAISS search for top-k chunks
+  - (Optional) filter by category
+- **2. SUMMARIZE (optional):**
+  - Merge chunks
+  - Summarize with LLM
+- **3. KEY POINTS (optional):**
+  - Parse summary
+  - Extract key insights
+- **4. RESULT:**
+  - Return summary/key points, usage, timing
 
-Vector creation flow
+---
 
-[Document Sources]
-SharePoint / OneDrive / Blob Storage / Local Folder
-       ↓ (new file trigger)
-[Azure Data Factory Pipeline] → copies file to "raw-docs" Blob container
+## Multi-step Workflows
 
-→ triggers Azure Function -> vector generate -> stored index files in the blob storage
+```mermaid
+flowchart TD
+    O[WorkflowOrchestrator (State Machine)]
+    O --> RO[RETRIEVE_ONLY: Retrieve \u2192 Answer]
+    O --> RS[RETRIEVE_AND_SUMMARIZE: Retrieve \u2192 Summarize \u2192 Answer]
+    O --> RSE[RETRIEVE_SUMMARIZE_EXTRACT: Retrieve \u2192 Summarize \u2192 Extract \u2192 Answer]
+```
+- **RETRIEVE_ONLY:** Retrieve -> Answer
+- **RETRIEVE_AND_SUMMARIZE:** Retrieve -> Summarize -> Answer
+- **RETRIEVE_SUMMARIZE_EXTRACT:** Retrieve -> Summarize -> Extract Key Points -> Answer
 
- ┌─────────────────────────────────────────────────────────
- │       Azure Blob Storage (Event Grid)     
- │  ┌──────────┐  ┌──────────┐  ┌──────────┐               
- │  │ Created  │  │ Updated  │  │ Deleted  │               
- │  └──────────┘  └──────────┘  └──────────┘               
- └─────────────────────────────────────────────────────────
-                           │
-                           ▼
- ┌─────────────────────────────────────────────────────────
- │          Azure Function (blob_trigger_function)
- │  • Extract blob_id = "{container}/{blob_name}"          
- │  • Parse Event Grid event data                          
- │  • Route to KnowledgeBase handler                       
- └─────────────────────────────────────────────────────────
-                           │
-             ┌─────────────┼─────────────┐
-             ▼             ▼             ▼
- ┌──────────────────┐ ┌──────────────┐ ┌──────────────┐
- │  __create()      │ │ __update()   │ │ __delete()   │
- │                  │ │              │ │              │
- │ 1. Download blob │ │ 1. Download  │ │ 1. Soft del  │
- │ 2. Extract text  │ │ 2. Delete old│ │ 2. Del blobs │
- │ 3. Generate vec  │ │ 3. Regen vec │ │ 3. Re-merge  │
- │ 4. Upload shards │ │ 4. Reindex   │ │ 4. Reindex   │
- │ 5. Merge index   │ │              │ │              │
- └──────────────────┘ └──────────────┘ └──────────────┘
-                           │
-             ┌─────────────┴─────────────┐
-             ▼                           ▼
- ┌──────────────────────────┐ ┌──────────────────────────┐
- │   Vector Operations      │ │   Observability          │
- │ • FAISS indexing         │ │ • Structured logging     │
- │ • Shard management       │ │ • LangSmith tracing      │
- │ • Index merging          │ │ • Metrics collection     │
- └──────────────────────────┘ └──────────────────────────┘
-             │
-             ▼
- ┌──────────────────────────┐
- │   Query Flow             │
- │ • Generate embedding     │
- │ • FAISS search           │
- │ • Build context          │
- │ • Call Azure OpenAI LLM  │
- │ • Return answer          │
- └──────────────────────────┘
+---
 
+## Observability and Error Handling
 
- query flow:
+- **Logging**: Structured logs (JSON), LangSmith tracing
+- **Error Handling**: Consistent HTTP status, centralized reporting
+- **Caching**: Index/embedding, category-based, Azure pooling
 
-USER QUERY
-     │
-     ▼
-┌─────────────────────────────────────────┐
-│   1. RETRIEVE (KnowledgeBase)           │
-│   - Generate embedding                  │
-│   - FAISS search for top-k chunks       │
-│   - Filter by category (optional)       │
-└─────────────────────────────────────────┘
-     │
-     ▼ (chunks)
-┌─────────────────────────────────────────┐
-│   2. SUMMARIZE (Summarizer)             │
-│   - Combine chunks                      │
-│   - Call Azure OpenAI LLM               │
-│   - Return cohesive summary             │
-└─────────────────────────────────────────┘
-     │
-     ▼ (summary)
-┌─────────────────────────────────────────┐
-│   3. EXTRACT KEY POINTS (Optional)      │
-│   - Parse summary                       │
-│   - Extract numbered list               │
-│   - Return key insights                 │
-└─────────────────────────────────────────┘
-     │
-     ▼
-┌─────────────────────────────────────────┐
-│   RESULT                                │
-│   - Summary + Key Points                │
-│   - Token usage                         │
-│   - Execution time                      │
-└─────────────────────────────────────────┘
-    
-MULTI-STEP WORKFLOWS (State Machine-based):
-    
-┌──────────────────────────────────────────────────────────┐
-│ WorkflowOrchestrator (State Machine)                     │
-│                                                          │
-│ ├─ RETRIEVE_ONLY                                        │
-│ │  └─ Retrieve → Answer                                │
-│ │                                                       │
-│ ├─ RETRIEVE_AND_SUMMARIZE                              │
-│ │  └─ Retrieve → Summarize → Answer                   │
-│ │                                                       │
-│ └─ RETRIEVE_SUMMARIZE_EXTRACT                          │
-│    └─ Retrieve → Summarize → Extract Points → Answer  │
-│                                                          │
-└──────────────────────────────────────────────────────────┘
-"""
+---
+
+*This documentation replaces legacy ASCII diagrams with GitHub-friendly Mermaid diagrams and clear step breakdowns. For any new diagrams, copy the "```mermaid" block and adjust nodes as needed.*

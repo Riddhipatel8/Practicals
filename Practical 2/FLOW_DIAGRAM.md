@@ -10,7 +10,7 @@
                      │
                      ▼
 ┌─────────────────────────────────────────────────────────────────┐
-│                     FLASK APP (app.py)                          │
+│                     FASTAPI APP (app.py)                          │
 │  ┌─────────────────────────────────────────────────────────┐   │
 │  │              Routes (routes/api.py)                    │   │
 │  │  /api/query  /api/weather  /api/crypto  /api/news     │   │
