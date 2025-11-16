@@ -1,0 +1,10 @@
+[MASTER]
+init-hook='import sys; sys.path.append(".")'
+
+[MAIN]
+max-line-length = 120
+
+[FORMAT]
+indent-string='    '
+
+[MESSAGES CONTROL]

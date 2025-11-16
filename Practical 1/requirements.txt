@@ -1,0 +1,24 @@
+# fastapi
+# uvicorn
+# pyodbc
+pydantic
+tiktoken
+openai
+langchain_openai
+# pyodbc>=5.2.0
+azure-storage-blob
+requests
+path
+python-docx
+openpyxl
+pandas
+Image
+langchain
+msal
+pyMuPDF
+faiss-cpu
+azure-storage-blob
+azure-functions
+azure-identity
+python-dotenv
+numpy

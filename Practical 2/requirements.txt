@@ -1,0 +1,19 @@
+# FastAPI & Web Server
+fastapi
+uvicorn
+
+# Web Scraping
+requests
+beautifulsoup4
+lxml
+
+# Configuration
+python-dotenv
+pydantic
+
+# Google Gemini (Direct - no LangChain complexity)
+google-generativeai
+
+# Optional: Minimal LangChain for tools
+langchain-core
+langchain

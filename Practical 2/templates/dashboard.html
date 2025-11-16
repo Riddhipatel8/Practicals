@@ -1,0 +1,387 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Web Scraper Agent - FastAPI + Gemini</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            padding: 20px;
+        }
+        
+        .container {
+            max-width: 1000px;
+            margin: 0 auto;
+        }
+        
+        .header {
+            text-align: center;
+            color: white;
+            margin-bottom: 40px;
+        }
+        
+        .header h1 {
+            font-size: 2.5rem;
+            margin-bottom: 10px;
+        }
+        
+        .header p {
+            font-size: 1.1rem;
+            opacity: 0.9;
+        }
+        
+        .tech-stack {
+            text-align: center;
+            color: white;
+            font-size: 0.9rem;
+            margin-bottom: 30px;
+            opacity: 0.8;
+        }
+        
+        .main-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 20px;
+            margin-bottom: 20px;
+        }
+        
+        .card {
+            background: white;
+            border-radius: 10px;
+            padding: 20px;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.2);
+        }
+        
+        .card h2 {
+            color: #667eea;
+            margin-bottom: 15px;
+            font-size: 1.3rem;
+        }
+        
+        .query-section {
+            grid-column: 1 / -1;
+        }
+        
+        .query-input-group {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 15px;
+        }
+        
+        input[type="text"] {
+            flex: 1;
+            padding: 12px;
+            border: 2px solid #e0e0e0;
+            border-radius: 5px;
+            font-size: 1rem;
+            transition: border-color 0.3s;
+        }
+        
+        input[type="text"]:focus {
+            outline: none;
+            border-color: #667eea;
+        }
+        
+        button {
+            padding: 12px 30px;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border: none;
+            border-radius: 5px;
+            font-size: 1rem;
+            cursor: pointer;
+            transition: transform 0.2s, box-shadow 0.2s;
+        }
+        
+        button:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 5px 15px rgba(102, 126, 234, 0.4);
+        }
+        
+        button:active {
+            transform: translateY(0);
+        }
+        
+        .quick-buttons {
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+            margin-bottom: 15px;
+        }
+        
+        .quick-btn {
+            padding: 8px 15px;
+            background: #f5f5f5;
+            color: #667eea;
+            border: 2px solid #667eea;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 0.9rem;
+            transition: all 0.3s;
+        }
+        
+        .quick-btn:hover {
+            background: #667eea;
+            color: white;
+        }
+        
+        .response-box {
+            background: #f9f9f9;
+            border-left: 4px solid #667eea;
+            padding: 15px;
+            border-radius: 5px;
+            min-height: 100px;
+            white-space: pre-wrap;
+            word-wrap: break-word;
+            font-family: 'Courier New', monospace;
+            font-size: 0.95rem;
+            line-height: 1.6;
+            color: #333;
+            max-height: 300px;
+            overflow-y: auto;
+        }
+        
+        .data-cards {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+            gap: 15px;
+        }
+        
+        .data-card {
+            background: #f9f9f9;
+            padding: 15px;
+            border-radius: 5px;
+            border: 1px solid #e0e0e0;
+        }
+        
+        .data-card h3 {
+            color: #667eea;
+            margin-bottom: 10px;
+            font-size: 1rem;
+        }
+        
+        .data-card p {
+            color: #666;
+            margin: 5px 0;
+            font-size: 0.9rem;
+        }
+        
+        .loading {
+            display: none;
+            text-align: center;
+            padding: 20px;
+        }
+        
+        .spinner {
+            border: 4px solid #f3f3f3;
+            border-top: 4px solid #667eea;
+            border-radius: 50%;
+            width: 40px;
+            height: 40px;
+            animation: spin 1s linear infinite;
+            margin: 0 auto;
+        }
+        
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+        
+        .error {
+            background: #fee;
+            border-left-color: #f66;
+            color: #c33;
+        }
+        
+        .success {
+            background: #efe;
+            border-left-color: #6f6;
+            color: #363;
+        }
+        
+        .source-badge {
+            display: inline-block;
+            padding: 4px 8px;
+            background: #667eea;
+            color: white;
+            border-radius: 3px;
+            font-size: 0.8rem;
+            margin-top: 10px;
+        }
+        
+        @media (max-width: 768px) {
+            .main-grid {
+                grid-template-columns: 1fr;
+            }
+            
+            .header h1 {
+                font-size: 1.8rem;
+            }
+            
+            .quick-buttons {
+                justify-content: center;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>🤖 AI Web Scraper Agent</h1>
+            <p>Real-time data scraping with intelligent reasoning</p>
+            <div class="tech-stack">
+                <p>⚡ Powered by FastAPI + Google Gemini</p>
+            </div>
+        </div>
+        
+        <div class="main-grid">
+            <div class="card query-section">
+                <h2>Ask Agent</h2>
+                <div class="query-input-group">
+                    <input type="text" id="queryInput" placeholder="Ask about weather, crypto prices, or news...">
+                    <button onclick="sendQuery()">Send</button>
+                </div>
+                
+                <div class="quick-buttons">
+                    <button class="quick-btn" onclick="quickQuery('What is the weather in London?')">Weather</button>
+                    <button class="quick-btn" onclick="quickQuery('What are the latest Bitcoin and Ethereum prices?')">Crypto</button>
+                    <button class="quick-btn" onclick="quickQuery('What are the top news stories?')">News</button>
+                </div>
+                
+                <div id="loading" class="loading">
+                    <div class="spinner"></div>
+                    <p>Processing with Gemini...</p>
+                </div>
+                
+                <div id="response" class="response-box" style="display:none;"></div>
+            </div>
+            
+            <div class="card">
+                <h2>Quick Data</h2>
+                <div class="data-cards">
+                    <div class="data-card" id="weatherCard">
+                        <h3>⛅ Weather</h3>
+                        <p><em>Click "Get Live Data" to fetch</em></p>
+                        <button class="quick-btn" onclick="getWeatherData()">Get Live Data</button>
+                    </div>
+                    <div class="data-card" id="cryptoCard">
+                        <h3>💰 Crypto</h3>
+                        <p><em>Click "Get Live Data" to fetch</em></p>
+                        <button class="quick-btn" onclick="getCryptoData()">Get Live Data</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <script>
+        function sendQuery() {
+            const query = document.getElementById('queryInput').value.trim();
+            if (!query) return;
+            
+            showLoading();
+            
+            fetch('/api/query', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ query: query })
+            })
+            .then(res => {
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                return res.json();
+            })
+            .then(data => {
+                hideLoading();
+                if (data.error || data.detail) {
+                    showResponse(data.error || data.detail, 'error');
+                } else {
+                    showResponse(data.response, 'success');
+                }
+            })
+            .catch(err => {
+                hideLoading();
+                showResponse(`Error: ${err.message}`, 'error');
+            });
+        }
+        
+        function quickQuery(query) {
+            document.getElementById('queryInput').value = query;
+            sendQuery();
+        }
+        
+        function getWeatherData() {
+            showLoading();
+            fetch('/api/weather', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ location: 'London' })
+            })
+            .then(res => res.json())
+            .then(data => {
+                hideLoading();
+                let html = '<h3>⛅ Weather</h3>';
+                if (data.data) {
+                    html += `<p><strong>Location:</strong> ${data.data.location}</p>`;
+                    html += `<p><strong>Temperature:</strong> ${data.data.temperature}</p>`;
+                    html += `<p><strong>Condition:</strong> ${data.data.condition}</p>`;
+                    html += `<p><strong>Humidity:</strong> ${data.data.humidity}</p>`;
+                    html += `<p><strong>Wind:</strong> ${data.data.wind_speed}</p>`;
+                    html += `<span class="source-badge">${data.source}</span>`;
+                } else if (data.error) {
+                    html += `<p style="color: red;">Error: ${data.error}</p>`;
+                }
+                document.getElementById('weatherCard').innerHTML = html;
+            });
+        }
+        
+        function getCryptoData() {
+            showLoading();
+            fetch('/api/crypto')
+            .then(res => res.json())
+            .then(data => {
+                hideLoading();
+                let html = '<h3>💰 Crypto</h3>';
+                if (data.data) {
+                    for (const [crypto, info] of Object.entries(data.data)) {
+                        html += `<p><strong>${crypto}:</strong> ${info.price}</p>`;
+                        html += `<p style="font-size: 0.8rem; color: #999;">24h: ${info.change_24h}</p>`;
+                    }
+                    html += `<span class="source-badge">${data.source}</span>`;
+                } else if (data.error) {
+                    html += `<p style="color: red;">Error: ${data.error}</p>`;
+                }
+                document.getElementById('cryptoCard').innerHTML = html;
+            });
+        }
+        
+        function showLoading() {
+            document.getElementById('loading').style.display = 'block';
+            document.getElementById('response').style.display = 'none';
+        }
+        
+        function hideLoading() {
+            document.getElementById('loading').style.display = 'none';
+        }
+        
+        function showResponse(text, type = 'success') {
+            const responseEl = document.getElementById('response');
+            responseEl.textContent = text;
+            responseEl.className = `response-box ${type}`;
+            responseEl.style.display = 'block';
+        }
+        
+        document.getElementById('queryInput').addEventListener('keypress', (e) => {
+            if (e.key === 'Enter') sendQuery();
+        });
+    </script>
+</body>
+</html>
