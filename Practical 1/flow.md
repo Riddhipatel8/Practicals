@@ -6,29 +6,29 @@ This document outlines the high-level flow of requests, automation triggers, and
 
 ```mermaid
 flowchart TD
-    A[API/Blob Event] --> B{Trigger Type}
-    B -->|API Request| C{Endpoint Type}
-    B -->|Blob Storage Event| D[Azure Function: Blob Handler]
-    D -->|create/Update/Delete| C
-    C -->|create knowledgebase(vectors)| KB[Knowledgebase Vector Pipeline]
-    C -->|Delete| E[Handle Delete]
-    C -->|Query| QHandler[Handle Query]
-    KB --> F[Build/Update/Query Handler]
-    F --> G[Upload Images, Extract Content]
-    G --> H[Generate Vectors]
-    H --> I[Upload Shards]
-    I --> J[Merge Index]
-    J --> K[Log Metrics]
-    E -->|Invalid| X[Return 403]
-    K -->|Success| Y[Return 200]
-    K -->|Error| Z[Return 500]
-    F -->|Query| QA[Query Flow]
-    QA --> QB[Generate Query Embedding]
-    QB --> QC[Load Merged Index]
-    QC --> QD[FAISS Search]
-    QD --> QE[Build Context]
-    QE --> QF[Call Azure LLM]
-    QF --> K
+    Start[API or Blob Event] --> TriggerType{Trigger Type}
+    TriggerType -- API Request --> Endpoint{Endpoint Type}
+    TriggerType -- Blob Storage Event --> BlobHandler[Azure Function Blob Handler]
+    BlobHandler --> Endpoint
+    Endpoint -- Create --> KBProcess[Knowledgebase Vector Pipeline]
+    Endpoint -- Delete --> HandleDelete[Delete Handler]
+    Endpoint -- Query --> HandleQuery[Query Handler]
+    KBProcess --> MainProcess[Build Update Query Handler]
+    MainProcess --> ContentTask[Upload and Extract Content]
+    ContentTask --> VecGen[Generate Vectors]
+    VecGen --> ShardUpload[Upload Shards]
+    ShardUpload --> IndexMerge[Merge Index]
+    IndexMerge --> Metrics[Log Metrics]
+    HandleDelete --> Return403[Return 403]
+    Metrics --> Return200[Return 200]
+    Metrics --> Return500[Return 500]
+    MainProcess -- Query --> QFlow[Query Flow]
+    QFlow --> QEmbed[Generate Embedding]
+    QEmbed --> MergedIdx[Load Merged Index]
+    MergedIdx --> FaissSearch[FAISS Search]
+    FaissSearch --> BuildCtx[Build Context]
+    BuildCtx --> LLMCall[Call Azure LLM]
+    LLMCall --> Metrics
 ```
 
 ## Step-by-Step Processing
@@ -64,41 +64,33 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    src[Document Source\\n(SharePoint, OneDrive, Blob, Local)] -- New File Trigger --> adf[Azure Data Factory Pipeline]
-    adf --> blob["raw-docs" Blob Container]
-    blob -- Event Grid --> af[Azure Function: blob_trigger_function]
-    af -- Created --> create[__create()]
-    af -- Updated --> update[__update()]
-    af -- Deleted --> delete[__delete()]
-    create --> c1[1. Download blob]
-    c1 --> c2[2. Extract text]
-    c2 --> c3[3. Generate vectors]
-    c3 --> c4[4. Upload shards]
-    c4 --> c5[5. Merge index]
-    update --> u1[1. Download (new)]
-    u1 --> u2[2. Delete old blobs]
-    u2 --> u3[3. Regenerate vectors]
-    u3 --> u4[4. Reindex]
-    delete --> d1[1. Soft delete record]
-    d1 --> d2[2. Delete blobs]
-    d2 --> d3[3. Re-merge index]
-
-    subgraph Vector Ops
-      V1[FAISS indexing]
-      V2[Shard management]
-      V3[Index merging]
-      V4[Structured logging]
-      V5[LangSmith tracing]
-      V6[Metrics collection]
-    end
-    c5 & u4 & d3 --> V1
-    V1 --> V2 --> V3 --> V4 --> V5 --> V6
-    V6 --> queryf[Query Flow]
-    queryf --> q1[Generate embedding]
-    q1 --> q2[FAISS search]
-    q2 --> q3[Build context]
-    q3 --> q4[Call Azure OpenAI LLM]
-    q4 --> q5[Return answer]
+    Source[Document Source] --> ADF[Copy To Blob]
+    ADF --> Blob[Blob Storage]
+    Blob --> AzFunc[Azure Function]
+    AzFunc -- Created --> Create[Create]
+    AzFunc -- Updated --> Update[Update]
+    AzFunc -- Deleted --> Delete[Delete]
+    Create --> CDownload[Download]
+    CDownload --> CExtract[Extract]
+    CExtract --> CGen[Generate Vectors]
+    CGen --> CShards[Upload Shards]
+    CShards --> CMerge[Merge Index]
+    Update --> UDownload[Download]
+    UDownload --> UDelete[Delete Old Blobs]
+    UDelete --> URegen[Regenerate Vectors]
+    URegen --> UReindex[Reindex]
+    Delete --> DSoft[Soft Delete Record]
+    DSoft --> DBlobs[Delete Blobs]
+    DBlobs --> DRemerge[Re-merge Index]
+    CMerge --> Ops[Shard Management and Logging]
+    UReindex --> Ops
+    DRemerge --> Ops
+    Ops --> QF[Query Flow]
+    QF --> QE1[Generate Embedding]
+    QE1 --> QE2[FAISS Search]
+    QE2 --> QE3[Build Context]
+    QE3 --> QE4[Call LLM]
+    QE4 --> QE5[Return Answer]
 ```
 
 ---
@@ -107,10 +99,10 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    UQ[User Query] --> R1[RETRIEVE (KnowledgeBase): Embedding, FAISS search, Filter]
-    R1 --> S1[SUMMARIZE: Combine Chunks, LLM Summary]
-    S1 --> E1[EXTRACT KEY POINTS: Parse, List, Insights]
-    E1 --> RES[RESULT: Summary, Key Points, Usage]
+    UserQuery[User Query] --> Retrieve[Retrieve]
+    Retrieve --> Summarize[Summarize]
+    Summarize --> Extract[Extract Points]
+    Extract --> Result[Result]
 ```
 - **1. RETRIEVE:**
   - Generate embedding
@@ -131,14 +123,14 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    O[WorkflowOrchestrator (State Machine)]
-    O --> RO[RETRIEVE_ONLY: Retrieve \u2192 Answer]
-    O --> RS[RETRIEVE_AND_SUMMARIZE: Retrieve \u2192 Summarize \u2192 Answer]
-    O --> RSE[RETRIEVE_SUMMARIZE_EXTRACT: Retrieve \u2192 Summarize \u2192 Extract \u2192 Answer]
+    Orchestrator[Workflow Orchestrator]
+    Orchestrator --> RetrieveOnly[Retrieve Only]
+    Orchestrator --> RetrieveSummarize[Retrieve And Summarize]
+    Orchestrator --> RetrieveSummarizeExtract[Retrieve Summarize Extract]
 ```
-- **RETRIEVE_ONLY:** Retrieve -> Answer
-- **RETRIEVE_AND_SUMMARIZE:** Retrieve -> Summarize -> Answer
-- **RETRIEVE_SUMMARIZE_EXTRACT:** Retrieve -> Summarize -> Extract Key Points -> Answer
+- **Retrieve Only:** Retrieve → Answer
+- **Retrieve And Summarize:** Retrieve → Summarize → Answer
+- **Retrieve Summarize Extract:** Retrieve → Summarize → Extract Key Points → Answer
 
 ---
 
@@ -150,4 +142,4 @@ flowchart TD
 
 ---
 
-*This documentation replaces legacy ASCII diagrams with GitHub-friendly Mermaid diagrams and clear step breakdowns. For any new diagrams, copy the "```mermaid" block and adjust nodes as needed.*
+*This documentation now uses strictly GitHub-compatible Mermaid diagrams and clean step breakdowns. For new diagrams, use simple IDs and alphanumeric node labels only.*
